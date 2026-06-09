@@ -1,0 +1,19 @@
+{
+  "name": "hrms-mern-full-system",
+  "private": true,
+  "version": "1.2.0",
+  "description": "MERN HRMS full system with two-location biometric PUSH bridges for factory and office.",
+  "scripts": {
+    "install:all": "npm install --prefix server && npm install --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "seed": "npm run seed --prefix server",
+    "dev:bridge": "npm run dev --prefix biometric-bridge",
+    "start:bridge": "npm start --prefix biometric-bridge",
+    "install:bridges": "npm install --prefix factory-biometric-bridge && npm install --prefix office-biometric-bridge",
+    "dev:factory-bridge": "npm run dev --prefix factory-biometric-bridge",
+    "dev:office-bridge": "npm run dev --prefix office-biometric-bridge",
+    "start:factory-bridge": "npm start --prefix factory-biometric-bridge",
+    "start:office-bridge": "npm start --prefix office-biometric-bridge"
+  }
+}

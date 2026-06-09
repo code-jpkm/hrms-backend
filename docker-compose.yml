@@ -1,0 +1,15 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: hrms-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - hrms_mongo_data:/data/db
+  redis:
+    image: redis:7-alpine
+    container_name: hrms-redis
+    ports:
+      - "6379:6379"
+volumes:
+  hrms_mongo_data:

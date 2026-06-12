@@ -5,6 +5,7 @@ const ShiftAssignment = require('../models/ShiftAssignment');
 const Employee = require('../models/Employee');
 const { getScopedEmployeeIds } = require('../services/scopeService');
 const { parseTimeToMinutes } = require('../utils/shift');
+const { rebuildAttendanceForEmployees } = require('../services/attendanceReprocessService');
 
 function normalizeShift(body) {
   const start = parseTimeToMinutes(body.startTime || '09:30');
@@ -38,7 +39,7 @@ exports.bulkCreate = asyncHandler(async (req, res) => {
 });
 
 exports.assign = asyncHandler(async (req, res) => {
-  const { employeeId, employeeCode, employeeIds = [], employeeCodes = [], shiftId, fromDate, toDate } = req.body;
+  const { employeeId, employeeCode, employeeIds = [], employeeCodes = [], shiftId, fromDate, toDate, recalculateAttendance = true, forceRecalculate = false } = req.body;
   if (!shiftId) throw new ApiError(400, 'shiftId is required');
   const shift = await Shift.findOne({ _id: shiftId, tenantId: req.tenantId });
   if (!shift) throw new ApiError(404, 'Shift not found');
@@ -64,7 +65,42 @@ exports.assign = asyncHandler(async (req, res) => {
     ).populate('employeeId', 'employeeCode firstName lastName').populate('shiftId');
     assignments.push(assignment);
   }
-  res.status(201).json({ count: assignments.length, assignments });
+
+  let reprocess = null;
+  if (recalculateAttendance !== false && fromDate && toDate) {
+    reprocess = await rebuildAttendanceForEmployees({
+      tenantId: req.tenantId,
+      employeeIds: employees.map((emp) => emp._id),
+      fromDate,
+      toDate,
+      force: Boolean(forceRecalculate),
+      reason: `Shift changed to ${shift.name} for ${fromDate} to ${toDate}`,
+      changedBy: req.user._id
+    });
+  }
+  res.status(201).json({ count: assignments.length, assignments, reprocess });
+});
+
+exports.reprocessAttendance = asyncHandler(async (req, res) => {
+  const { employeeIds = [], employeeId, fromDate, toDate, force = false, reason = 'Manual attendance reprocess' } = req.body;
+  const ids = [...(Array.isArray(employeeIds) ? employeeIds : [])];
+  if (employeeId) ids.push(employeeId);
+  if (!ids.length) throw new ApiError(400, 'Select at least one employee');
+  if (!fromDate || !toDate) throw new ApiError(400, 'fromDate and toDate are required');
+
+  const employees = await Employee.find({ tenantId: req.tenantId, _id: { $in: ids }, status: { $ne: 'OFFBOARDED' } }).select('_id');
+  if (!employees.length) throw new ApiError(404, 'No matching employees found');
+
+  const reprocess = await rebuildAttendanceForEmployees({
+    tenantId: req.tenantId,
+    employeeIds: employees.map((emp) => emp._id),
+    fromDate,
+    toDate,
+    force: Boolean(force),
+    reason,
+    changedBy: req.user._id
+  });
+  res.json({ reprocess });
 });
 
 exports.assignments = asyncHandler(async (req, res) => {

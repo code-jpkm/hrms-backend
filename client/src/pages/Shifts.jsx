@@ -19,7 +19,8 @@ export default function Shifts() {
   const { data: employees, error: employeeError } = useApi('/employees', []);
   const [form, setForm] = useState({ name: '', startTime: '09:30', endTime: '18:30', durationMinutes: 0, crossesMidnight: false, graceMinutes: 10, allowedEarlyInMinutes: 120, allowedLateOutMinutes: 120, fullDayMinutes: 480, halfDayMinutes: 240 });
   const [bulk, setBulk] = useState(sampleBulk);
-  const [assign, setAssign] = useState({ shiftId: '', fromDate: '', toDate: '' });
+  const [assign, setAssign] = useState({ shiftId: '', fromDate: '', toDate: '', recalculateAttendance: true, forceRecalculate: false });
+  const [reprocessForm, setReprocessForm] = useState({ fromDate: '', toDate: '', reason: 'Manual shift correction reprocess', force: false });
   const [employeeSearch, setEmployeeSearch] = useState('');
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
   const [error, setError] = useState(null);
@@ -48,9 +49,19 @@ export default function Shifts() {
     e.preventDefault(); setError(null); setMessage('');
     try {
       const res = await post('/shifts/assign', { ...assign, employeeIds: selectedEmployeeIds });
-      setMessage(`${res.count || selectedEmployeeIds.length} employee(s) assigned to shift.`);
+      const recalcText = res.reprocess ? ` Attendance recalculated: ${res.reprocess.updated} updated, ${res.reprocess.created} created, ${res.reprocess.markedAbsent} marked absent, ${res.reprocess.protectedSkipped} protected skipped.` : '';
+      setMessage(`${res.count || selectedEmployeeIds.length} employee(s) assigned to shift.${recalcText}`);
       setSelectedEmployeeIds([]);
       reloadAssignments();
+    } catch (err) { setError(err); }
+  }
+
+  async function reprocessAttendance() {
+    setError(null); setMessage('');
+    try {
+      const res = await post('/shifts/reprocess-attendance', { ...reprocessForm, employeeIds: selectedEmployeeIds });
+      const r = res.reprocess || {};
+      setMessage(`Attendance reprocessed for ${r.count || 0} employee(s): ${r.updated || 0} updated, ${r.created || 0} created, ${r.markedAbsent || 0} marked absent, ${r.protectedSkipped || 0} protected skipped.`);
     } catch (err) { setError(err); }
   }
 
@@ -81,10 +92,12 @@ export default function Shifts() {
             <Field label="Shift"><select value={assign.shiftId} onChange={(e) => setAssign((f) => ({ ...f, shiftId: e.target.value }))} required><option value="">Select</option>{(shifts?.shifts || []).map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}</select></Field>
             <Field label="From"><input type="date" value={assign.fromDate} onChange={(e) => setAssign((f) => ({ ...f, fromDate: e.target.value }))} required /></Field>
             <Field label="To"><input type="date" value={assign.toDate} onChange={(e) => setAssign((f) => ({ ...f, toDate: e.target.value }))} required /></Field>
+            <label className="check"><input type="checkbox" checked={assign.recalculateAttendance} onChange={(e) => setAssign((f) => ({ ...f, recalculateAttendance: e.target.checked }))} /> Recalculate attendance for this date range immediately</label>
+            <label className="check"><input type="checkbox" checked={assign.forceRecalculate} onChange={(e) => setAssign((f) => ({ ...f, forceRecalculate: e.target.checked }))} /> Force recalc even if attendance has leave/WFH/override</label>
             <div className="actions-row"><button type="button" onClick={selectVisibleEmployees}>Select visible</button><button type="button" onClick={() => setSelectedEmployeeIds([])}>Clear</button></div>
             <button className="primary" disabled={!selectedEmployeeIds.length}>Assign {selectedEmployeeIds.length || ''} employee(s)</button>
           </form>
-          <div className="muted small" style={{ marginTop: 10 }}>Selected: {selectedEmployeeIds.length}. Search, tick multiple employees, then assign the same shift in bulk.</div>
+          <div className="muted small" style={{ marginTop: 10 }}>Selected: {selectedEmployeeIds.length}. Search, tick multiple employees, then assign the same shift in bulk. When recalculation is on, HRMS rebuilds attendance from raw fingerprint punches so wrong shift assignments do not create false LOP.</div>
           <div className="employee-checkbox-list">
             {!filteredEmployees.length ? <span className="muted small">No employee found.</span> : filteredEmployees.map((emp) => (
               <label className="check compact" key={emp._id}>
@@ -93,6 +106,16 @@ export default function Shifts() {
               </label>
             ))}
           </div>
+        </Card>
+        <Card title="Manual attendance reprocess after shift correction">
+          <div className="form-grid">
+            <Field label="From"><input type="date" value={reprocessForm.fromDate} onChange={(e) => setReprocessForm((f) => ({ ...f, fromDate: e.target.value }))} /></Field>
+            <Field label="To"><input type="date" value={reprocessForm.toDate} onChange={(e) => setReprocessForm((f) => ({ ...f, toDate: e.target.value }))} /></Field>
+            <Field label="Reason"><input value={reprocessForm.reason} onChange={(e) => setReprocessForm((f) => ({ ...f, reason: e.target.value }))} /></Field>
+            <label className="check"><input type="checkbox" checked={reprocessForm.force} onChange={(e) => setReprocessForm((f) => ({ ...f, force: e.target.checked }))} /> Force protected attendance also</label>
+            <button type="button" className="primary" disabled={!selectedEmployeeIds.length || !reprocessForm.fromDate || !reprocessForm.toDate} onClick={reprocessAttendance}>Reprocess selected employee attendance</button>
+          </div>
+          <p className="muted small">Use this when a past shift assignment was corrected after duty. Select employee(s) above, choose the date range, and HRMS will re-read raw punches and recalculate late, early leave and LOP.</p>
         </Card>
       </div>}
       {canManageShifts && <Card title="Bulk create 50–60 shifts from JSON">
